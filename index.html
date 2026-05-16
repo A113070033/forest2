@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>記憶森林 Memory Forest</title>
+    <style>
+        :root { --primary-glow: rgba(135, 206, 235, 0.6); --bg-dark: #050b14; --glass: rgba(255, 255, 255, 0.05); --glass-border: rgba(255, 255, 255, 0.15); }
+        * { box-sizing: border-box; }
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background-color: var(--bg-dark); font-family: "PingFang TC", "Microsoft JhengHei", sans-serif; user-select: none; }
+        #forest-canvas { position: fixed; top: 0; left: 0; z-index: 1; }
+        .fog-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; background: radial-gradient(circle at bottom, transparent 20%, var(--bg-dark) 95%); }
+        
+        /* 右上角多功能控制與房間資訊面板 */
+        .control-panel { position: fixed; top: 20px; right: 20px; z-index: 30; display: none; flex-direction: column; gap: 10px; align-items: flex-end; }
+        .info-card { background: rgba(135, 206, 235, 0.1); border: 1px solid rgba(135, 206, 235, 0.3); color: #87ceeb; padding: 10px 20px; border-radius: 15px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); font-size: 0.9rem; letter-spacing: 1px; text-shadow: 0 0 8px rgba(135, 206, 235, 0.4); box-shadow: 0 4px 20px rgba(0,0,0,0.3); }
+        .ctrl-btn { background: var(--glass); border: 1px solid var(--glass-border); color: white; padding: 10px 15px; border-radius: 20px; cursor: pointer; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); transition: all 0.3s; font-size: 0.9rem; outline: none; }
+        .ctrl-btn:hover { background: rgba(255,255,255,0.15); transform: translateY(-2px); }
+
+        /* 模式選擇大廳 (磨砂玻璃文青風) */
+        #lobby-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(5, 11, 20, 0.98); z-index: 100;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            backdrop-filter: blur(20px); transition: 1s ease;
+        }
+        .lobby-card {
+            background: rgba(255, 255, 255, 0.05); padding: 40px; border-radius: 30px;
+            border: 1px solid rgba(255, 255, 255, 0.1); text-align: center; max-width: 400px; width: 85%;
+        }
+        .lobby-btn {
+            width: 100%; padding: 15px; margin: 10px 0; border-radius: 15px; border: none;
+            font-size: 1.1rem; cursor: pointer; transition: 0.3s; font-weight: bold;
+        }
+        .btn-create { background: #fff; color: #050b14; }
+        .btn-join { background: #87ceeb; color: #050b14; }
+        .btn-solo { background: transparent; color: white; border: 1px solid rgba(255, 255, 255, 0.3); }
+        
+        #room-input-area { margin-top: 20px; display: none; }
+        #room-code { background: rgba(255,255,255,0.1); border: 1px solid #87ceeb; color: white; padding: 12px; border-radius: 10px; width: 80%; text-align: center; font-size: 1.2rem; outline: none; margin-bottom: 15px; }
+
+        /* 遊戲主要 UI 介面 */
+        #ui-container { position: relative; z-index: 10; height: 100vh; display: none; align-items: center; justify-content: center; color: #e0e0e0; text-align: center; transition: opacity 0.5s ease; opacity: 0; pointer-events: none; }
+        .title { font-size: 2.5rem; letter-spacing: 8px; font-weight: 300; text-shadow: 0 0 15px var(--primary-glow); margin-bottom: 0.8rem; }
+        .subtitle { font-size: 0.9rem; opacity: 0.6; letter-spacing: 1px; }
+        .input-area { width: 100%; max-width: 480px; padding: 20px; pointer-events: auto; }
+        #diary-input { width: 100%; height: 130px; background: var(--glass); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 20px; padding: 18px; color: white; font-size: 1rem; line-height: 1.6; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); outline: none; resize: none; }
+        #plant-btn { margin-top: 20px; padding: 12px 60px; border-radius: 30px; border: none; background: var(--primary-glow); color: #050b14; font-weight: bold; cursor: pointer; letter-spacing: 2px; box-shadow: 0 0 20px var(--primary-glow); transition: transform 0.2s; }
+        #plant-btn:hover { transform: scale(1.05); }
+        
+        /* 記憶彈出視窗 */
+        #memory-modal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(5, 11, 20, 0.6); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); z-index: 100; display: flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none; transition: opacity 0.5s ease; }
+        #memory-modal.modal-show { opacity: 1; pointer-events: all; }
+        .modal-content { background: rgba(255, 255, 255, 0.06); border: 1px solid var(--glass-border); border-radius: 25px; padding: 45px 35px; width: 85%; max-width: 450px; text-align: center; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6); position: relative; transform: scale(0.9); transition: transform 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+        #memory-modal.modal-show .modal-content { transform: scale(1); }
+        .close-btn { position: absolute; top: 15px; right: 25px; font-size: 2rem; color: rgba(255, 255, 255, 0.3); cursor: pointer; }
+        .modal-mood-tag { font-size: 0.8rem; letter-spacing: 2px; margin-bottom: 25px; padding: 5px 16px; border-radius: 20px; display: inline-block; background: rgba(255, 255, 255, 0.08); }
+        .modal-text { font-size: 1.1rem; line-height: 1.8; color: #ffffff; white-space: pre-wrap; max-height: 250px; overflow-y: auto; }
+        @media (max-width: 768px) { .title { font-size: 1.8rem; } .input-area { position: absolute; bottom: 8%; width: 92%; } #diary-input { height: 95px; } .control-panel { top: 15px; right: 15px; } .ctrl-btn { padding: 8px 12px; font-size: 0.8rem; } }
+    </style>
+</head>
+<body>
+    <div id="lobby-overlay">
+        <div class="lobby-card">
+            <h2 style="letter-spacing: 5px; color: #87ceeb; margin-bottom: 30px;">記憶森林</h2>
+            <button class="lobby-btn btn-create" onclick="createAndEnterRoom()">開 創 森 林 (主人)</button>
+            <button class="lobby-btn btn-join" onclick="showRoomInput()">加 入 連 線 (組員)</button>
+            <button class="lobby-btn btn-solo" onclick="startMode('solo')">自 己 偷 偷 種</button>
+            
+            <div id="room-input-area">
+                <input type="text" id="room-code" placeholder="輸入代碼 (如: W401)">
+                <button class="lobby-btn btn-join" style="width:60%;" onclick="startMode('online')">進 入</button>
+            </div>
+        </div>
+    </div>
+
+    <canvas id="forest-canvas"></canvas>
+    <div class="fog-overlay" id="fog-layer"></div>
+    
+    <!-- 右上角控制與房號資訊面板 -->
+    <div class="control-panel" id="ctrl-panel">
+        <div class="info-card" id="room-info-display" style="display: none;">
+            <div>✨ 房間代碼：<span id="display-code" style="font-weight: bold; color: #fff;">-</span></div>
+            <div style="font-size: 0.75rem; opacity: 0.8; margin-top: 3px;">👥 房間狀態：連線中 (1/4)</div>
+        </div>
+        <button class="ctrl-btn" id="music-btn">🎵 鋼琴音樂: 關</button>
+    </div>
+   
+    <main id="ui-container">
+        <div class="content-wrapper">
+            <header>
+                <h1 class="title">記憶森林</h1>
+                <p class="subtitle">將今日的心情化作一棵樹，植入永恆的星空下</p>
+            </header>
+            <section class="input-area" id="interaction-box">
+                <textarea id="diary-input" placeholder="今天發生了什麼事？感受如何...（點擊已生成的樹木可喚醒記憶）"></textarea>
+                <div class="button-wrapper"><button id="plant-btn">植入記憶</button></div>
+            </section>
+        </div>
+    </main>
+
+    <div id="memory-modal">
+        <div class="modal-content">
+            <span class="close-btn">&times;</span>
+            <p class="modal-mood-tag" id="modal-mood"></p>
+            <div class="modal-text" id="modal-text"></div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.2/dist/gsap.min.js"></script>
+    <script>
+        let scene, camera, renderer, stars, ambientLight, moonLight, targetX = 0, targetY = 0;
+        let isMusicPlaying = false, pianoMusic = null;
+        const trees = [], raycaster = new THREE.Raycaster(), mouse = new THREE.Vector2();
+        let currentRoom = "SOLO_DEFAULT"; 
+
+        // 主人專用：一鍵直接創房並帶入代碼進入
+        function createAndEnterRoom() {
+            const randomCode = Math.random().toString(36).substring(2, 6).toUpperCase();
+            document.getElementById('room-code').value = randomCode; 
+            startMode('online'); // 直接進入，跳過輸入與點擊
+        }
+
+        function showRoomInput() {
+            gsap.to(".lobby-btn", { opacity: 0, y: -20, stagger: 0.1, display: "none" });
+            const area = document.getElementById('room-input-area');
+            area.style.display = "block";
+            gsap.from(area, { opacity: 0, y: 20, duration: 0.5 });
+        }
+
+        function initMusic() {
+            if(!pianoMusic) {
+                pianoMusic = new Audio('https://assets.mixkit.co/music/preview/mixkit-serene-view-1077.mp3');
+                pianoMusic.loop = true;
+                pianoMusic.volume = 0.5;
+            }
+        }
+
+        function startMode(type) {
+            const overlay = document.getElementById('lobby-overlay');
+            const ui = document.getElementById('ui-container');
+            let roomCode = document.getElementById('room-code').value.trim();
+
+            if (type === 'online' && !roomCode) {
+                alert("請輸入房號！");
+                return;
+            }
+
+            initMusic();
+
+            overlay.style.opacity = "0";
+            setTimeout(() => {
+                overlay.style.display = "none";
+                ui.style.display = "flex";
+                document.getElementById('ctrl-panel').style.display = "flex";
+                gsap.to(ui, { opacity: 1, duration: 1 });
+                
+                if (type === 'online') {
+                    currentRoom = "ROOM_" + roomCode;
+                    document.querySelector('.title').innerText = "記憶森林";
+                    document.querySelector('.subtitle').innerText = "將今日的心情化作一棵樹，植入永恆的星空下";
+                    
+                    // 顯示右上角房間代碼面板
+                    document.getElementById('display-code').innerText = roomCode;
+                    document.getElementById('room-info-display').style.display = "block";
+                } else if (type === 'solo') {
+                    currentRoom = "SOLO_DEFAULT";
+                    document.querySelector('.title').innerText = "個人手札";
+                    document.getElementById('room-info-display').style.display = "none";
+                }
+                
+                init();
+                loadSavedTrees();
+            }, 1000);
+        }
+
+        function init() {
+            if (scene) return; 
+            scene = new THREE.Scene(); 
+            scene.fog = new THREE.FogExp2(0x040814, 0.06); 
+            
+            camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 4, 15);
+            
+            renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('forest-canvas'), antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight); 
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            
+            createStars();
+            
+            ambientLight = new THREE.AmbientLight(0x1a2438, 1.6);
+            moonLight = new THREE.DirectionalLight(0xd0e0ff, 0.8);
+            moonLight.position.set(15, 30, 10); 
+            scene.add(ambientLight, moonLight);
+            
+            window.addEventListener('resize', onWindowResize);
+            window.addEventListener('mousemove', handleInputMove); 
+            window.addEventListener('touchmove', handleInputMove, { passive: true });
+            
+            document.getElementById('plant-btn').addEventListener('click', plantMemory);
+            window.addEventListener('click', onSceneClick);
+            document.querySelector('.close-btn').addEventListener('click', closeMemory);
+            document.getElementById('memory-modal').addEventListener('click', (e) => { if(e.target === document.getElementById('memory-modal')) closeMemory(); });
+            
+            document.getElementById('music-btn').addEventListener('click', toggleMusic);
+            
+            animate();
+        }
+
+        function createStars() {
+            const geo = new THREE.BufferGeometry(), count = 3000, pos = new Float32Array(count * 3);
+            for(let i=0; i<count*3; i++) pos[i] = (Math.random() - 0.5) * 180;
+            geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            stars = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.06, color: 0xffffff, transparent: true, opacity: 0.6 }));
+            scene.add(stars);
+        }
+
+        function toggleMusic() {
+            initMusic();
+            isMusicPlaying = !isMusicPlaying;
+            const btn = document.getElementById('music-btn');
+            if(isMusicPlaying) {
+                pianoMusic.play().catch(()=>{});
+                btn.innerText = "🎵 鋼琴音樂: 開";
+            } else {
+                pianoMusic.pause();
+                btn.innerText = "🎵 鋼琴音樂: 關";
+            }
+        }
+
+        function handleInputMove(e) {
+            const x = e.touches ? e.touches[0].clientX : e.clientX, y = e.touches ? e.touches[0].clientY : e.clientY;
+            targetX = (x / window.innerWidth - 0.5) * 2; targetY = (y / window.innerHeight - 0.5) * 2;
+        }
+
+        class MemoryTree {
+            constructor(text, mood, posX, posZ) {
+                this.group = new THREE.Group(); this.particles = null; this.text = text; 
+                this.mood = mood || this.getMood(text);
+                this.maxLevel = Math.min(Math.floor(text.length / 10) + 3, 5); 
+                this.baseHeight = Math.min(text.length / 8 + 1.5, 4);
+                this.group.userData = { text: this.text, mood: this.mood };
+                
+                this.createBranch(0, this.baseHeight, 0.25, new THREE.Vector3(0, 0, 0), 0); 
+                this.addMoodEffects();
+                
+                this.posX = posX !== undefined ? posX : (Math.random() - 0.5) * 22;
+                this.posZ = posZ !== undefined ? posZ : (Math.random() - 0.5) * 12 - 3;
+                this.group.position.set(this.posX, 0, this.posZ); 
+                scene.add(this.group);
+                
+                this.group.scale.set(0, 0, 0); 
+                gsap.to(this.group.scale, { x: 1, y: 1, z: 1, duration: 3, ease: "power2.out" });
+            }
+            getMood(text) {
+                if (/好|美|開心|笑|幸運|讚|愛/.test(text)) return 'happy';
+                if (/難過|累|哭|痛|失落|孤單|死/.test(text)) return 'sad';
+                if (/焦慮|煩|急|壓|怕|氣|怒/.test(text)) return 'anxious';
+                if (/期待|希望|夢|未來|想|願/.test(text)) return 'hope';
+                return 'calm';
+            }
+            createBranch(currentLevel, height, radius, startPos, rotationZ) {
+                if (currentLevel > this.maxLevel) return;
+                const geometry = new THREE.CylinderGeometry(radius * 0.65, radius, height, 6);
+                let trunkColor = 0x2d1f18; if (this.mood === 'sad' || this.mood === 'anxious') trunkColor = 0x1f1916;
+                const branch = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: trunkColor, roughness: 0.9, flatShading: true }));
+                branch.position.y = height / 2;
+                const bGroup = new THREE.Group(); bGroup.position.copy(startPos); bGroup.rotation.z = rotationZ; bGroup.rotation.y = Math.random() * Math.PI;
+                bGroup.add(branch); this.group.add(bGroup);
+                
+                branch.updateMatrixWorld(); 
+                const endPos = new THREE.Vector3(0, height, 0).applyMatrix4(branch.matrixWorld);
+                
+                if (currentLevel === this.maxLevel) { this.createLeaves(endPos); } else {
+                    const numBranches = this.mood === 'anxious' ? 3 : 2;
+                    for (let i = 0; i < numBranches; i++) {
+                        let angle = (Math.random() * 0.4) + 0.2; if (this.mood === 'sad') angle += 0.2;
+                        this.createBranch(currentLevel + 1, height * 0.75, radius * 0.65, endPos, (angle * (i % 2 === 0 ? 1 : -1)));
+                    }
+                }
+            }
+            createLeaves(pos) {
+                let leafGeo, leafMat;
+                if (this.mood === 'happy') { leafGeo = new THREE.SphereGeometry(0.18, 4, 4); leafMat = new THREE.MeshStandardMaterial({ color: 0xffb7ce, emissive: 0xffb7ce, emissiveIntensity: 0.2 }); }
+                else if (this.mood === 'sad') { if (Math.random() > 0.2) return; leafGeo = new THREE.ConeGeometry(0.08, 0.2, 3); leafMat = new THREE.MeshStandardMaterial({ color: 0x5a4d41, roughness: 1 }); }
+                else if (this.mood === 'hope') { leafGeo = new THREE.ConeGeometry(0.12, 0.25, 4); leafMat = new THREE.MeshStandardMaterial({ color: 0xa3e2a4, emissive: 0x81c784, emissiveIntensity: 0.6 }); }
+                else if (this.mood === 'anxious') { leafGeo = new THREE.ConeGeometry(0.05, 0.3, 3); leafMat = new THREE.MeshStandardMaterial({ color: 0x2a1f30 }); }
+                else { leafGeo = new THREE.DodecahedronGeometry(0.15); leafMat = new THREE.MeshStandardMaterial({ color: 0x2e5c36, roughness: 0.8 }); }
+                const leafMesh = new THREE.Mesh(leafGeo, leafMat); leafMesh.position.copy(pos); leafMesh.rotation.set(Math.random()*2, Math.random()*2, Math.random()*2);
+                this.group.add(leafMesh);
+            }
+            addMoodEffects() {
+                if (this.mood === 'calm' || this.mood === 'happy') {
+                    const pGeo = new THREE.BufferGeometry(), count = 15, posArray = new Float32Array(count * 3);
+                    for(let i=0; i<count*3; i+=3) { posArray[i] = (Math.random() - 0.5) * 4; posArray[i+1] = Math.random() * this.baseHeight * 1.8; posArray[i+2] = (Math.random() - 0.5) * 4; }
+                    pGeo.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
+                    this.particles = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 0.12, color: this.mood === 'happy' ? 0xfff099 : 0xa6ffb2, transparent: true, opacity: 0.9 }));
+                    this.group.add(this.particles);
+                }
+            }
+            update(time) {
+                const sM = this.mood === 'anxious' ? 4.5 : 1.0, aM = this.mood === 'anxious' ? 2.5 : 1.0;
+                this.group.rotation.z = Math.sin(time * 1.5 * sM + this.group.position.x) * 0.02 * aM;
+                this.group.rotation.x = Math.cos(time * 1.1 * sM + this.group.position.z) * 0.015 * aM;
+                if (this.particles) {
+                    const positions = this.particles.geometry.attributes.position.array;
+                    for (let i = 1; i < positions.length; i += 3) { positions[i] += Math.sin(time + i) * 0.004; positions[i-1] += Math.cos(time + i) * 0.002; }
+                    this.particles.geometry.attributes.position.needsUpdate = true;
+                }
+            }
+        }
+
+        function plantMemory() {
+            const input = document.getElementById('diary-input'), text = input.value.trim(); if(!text) return;
+            
+            const newTree = new MemoryTree(text);
+            trees.push(newTree);
+
+            const savedData = JSON.parse(localStorage.getItem(currentRoom) || '[]');
+            savedData.push({ text: newTree.text, mood: newTree.mood, posX: newTree.posX, posZ: newTree.posZ });
+            localStorage.setItem(currentRoom, JSON.stringify(savedData));
+            
+            gsap.to("#interaction-box", { opacity: 0, y: 20, pointerEvents: "none" });
+            setTimeout(() => { input.value = ""; gsap.to("#interaction-box", { opacity: 1, y: 0, pointerEvents: "all", delay: 1.5 }); }, 1000);
+        }
+
+        function loadSavedTrees() {
+            const savedData = JSON.parse(localStorage.getItem(currentRoom) || '[]');
+            savedData.forEach(data => {
+                trees.push(new MemoryTree(data.text, data.mood, data.posX, data.posZ));
+            });
+        }
+
+        function onSceneClick(event) {
+            if (event.target.tagName === 'TEXTAREA' || event.target.tagName === 'BUTTON' || event.target.closest('#memory-modal') || event.target.closest('#ctrl-panel')) return;
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1; mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(mouse, camera); const intersects = raycaster.intersectObjects(scene.children, true);
+            if (intersects.length > 0) {
+                let hit = intersects[0].object; while (hit.parent) { if (hit.userData && hit.userData.text) { showMemory(hit.userData.text, hit.userData.mood); break; } hit = hit.parent; }
+            }
+        }
+
+        function showMemory(text, mood) {
+            const moodMap = { happy: { name: ' 盛開・喜悅', color: '#ffb7ce' }, sad: { name: ' 凋零・憂傷', color: '#8aa399' }, anxious: { name: ' 顫動・焦慮', color: '#b39ddb' }, hope: { name: ' 新生・希望', color: '#a5d6a7' }, calm: { name: ' 靜謐・平靜', color: '#90caf9' } };
+            const cur = moodMap[mood] || { name: ' 記憶', color: '#fff' };
+            document.getElementById('modal-mood').innerText = cur.name; document.getElementById('modal-mood').style.color = cur.color; document.getElementById('modal-mood').style.borderColor = cur.color;
+            document.getElementById('modal-text').innerText = text; document.getElementById('memory-modal').classList.add('modal-show');
+            gsap.to("#ui-container", { opacity: 0, duration: 0.3 });
+        }
+
+        function closeMemory() { document.getElementById('memory-modal').classList.remove('modal-show'); gsap.to("#ui-container", { opacity: 1, duration: 0.3 }); }
+        function animate() { requestAnimationFrame(animate); const time = Date.now() * 0.001; camera.position.x += (targetX * 6 - camera.position.x) * 0.04; camera.position.y += (-targetY * 3 + 4 - camera.position.y) * 0.04; camera.lookAt(0, 3, 0); if(stars) stars.rotation.y += 0.0001; trees.forEach(t => t.update(time)); renderer.render(scene, camera); }
+        function onWindowResize() { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); }
+    </script>
+</body>
+</html>
